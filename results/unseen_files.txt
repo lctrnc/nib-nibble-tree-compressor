@@ -1,0 +1,5 @@
+file original zpaq_m5 nib_v1_3 check
+correos_csv 12000000 1756987 1642848 OK
+programa_x86 3160520 379465 287887 OK
+numeros_float 6000000 5289612 5199380 OK
+codigo_python 8000000 973739 909878 OK
