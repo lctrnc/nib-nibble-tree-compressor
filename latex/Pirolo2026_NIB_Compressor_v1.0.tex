@@ -1,0 +1,145 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage[utf8]{inputenc}\usepackage{lmodern}
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath,amssymb,booktabs,graphicx,xcolor,fancyhdr,caption,microtype,setspace}
+\definecolor{mainblue}{RGB}{40,75,110}
+\usepackage[colorlinks=true,linkcolor=mainblue,citecolor=mainblue,urlcolor=mainblue,pdftitle={NIB: Nibble-Tree Context Mixing That Outperforms ZPAQ on the Silesia Corpus},pdfauthor={Andres Sebastian Pirolo}]{hyperref}
+\setstretch{1.08}\setlength{\parskip}{5pt}\setlength{\parindent}{0pt}
+\usepackage{titlesec}\titleformat{\section}{\Large\bfseries\color{mainblue}}{\thesection.}{.5em}{}\titleformat{\subsection}{\large\bfseries\color{mainblue}}{\thesubsection}{.5em}{}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}\renewcommand{\footrulewidth}{0.3pt}
+\fancyfoot[L]{\footnotesize\color{gray}Andrés Sebastián Pirolo (2026)}
+\fancyfoot[R]{\footnotesize\color{gray}v1.0 $\cdot$ CC BY-NC-ND 4.0 $\cdot$ \thepage}
+\fancyfoot[C]{\footnotesize\color{gray}DOI \href{https://doi.org/10.5281/zenodo.25739588}{10.5281/zenodo.25739588}}
+\graphicspath{{./}{../figures/}}
+\begin{document}
+\begin{titlepage}\thispagestyle{fancy}\setcounter{page}{1}\begin{center}
+\vspace*{.3cm}{\Huge\bfseries\color{mainblue}NIB\par}\vspace{.35cm}
+{\Large\color{mainblue}Nibble-Tree Context Mixing\\That Outperforms ZPAQ on the Silesia Corpus\par}\vspace{.6cm}
+{\large\bfseries Andrés Sebastián Pirolo\par}\vspace{.2cm}
+ORCID: \href{https://orcid.org/0009-0004-3899-1222}{0009-0004-3899-1222}\\Version 1.0\\December 29, 2026\\Concept DOI: \href{https://doi.org/10.5281/zenodo.25739588}{10.5281/zenodo.25739588}\end{center}
+\vspace{.25cm}\begin{center}\textbf{\color{mainblue}Abstract}\end{center}\begin{spacing}{1.05}
+Context-mixing compressors obtain some of the smallest files known by combining the predictions of many models, usually at a high cost in time. We present NIB, a lossless compressor organized around the nibble. Each context keeps the complete binary tree of a four-bit symbol in one cache line, where every branch stores both a probability and its recent history. Integer mixers combine these predictions with record structure, indirect contexts and signals for continuations that have never been observed, and the set of contexts is chosen automatically from a sample of the file. Without prior data, NIB is smaller than ZPAQ at its maximum level on all twelve files of the Silesia corpus and reduces the total by about six percent. It is also smaller on four additional files that were not used in its design. A dedicated mode undoes the entropy coding of baseline JPEG photographs, models their coefficients and restores the original file exactly. On fifteen photographs not used for tuning, it removed about one fifth of the size, whereas ZPAQ removed almost nothing. Loaded with a sample of similar data, the same program compresses short texts and new pages of a known website by one quarter to one third more than Zstandard with the same prior data. PAQ8px remains smaller at a much longer running time. NIB therefore offers a useful point between the two, in a single portable source file.
+\end{spacing}
+\textbf{Keywords:} lossless compression; context mixing; nibble trees; ZPAQ; Silesia corpus; JPEG recompression; short-text compression.\par
+\textbf{Licensing:} manuscript CC BY-NC-ND 4.0; code and data PolyForm Noncommercial 1.0.0.
+\end{titlepage}\setcounter{page}{2}
+
+\section{Introduction}
+Context-mixing compressors predict each bit from many contexts at once and combine the predictions with weights learned online \cite{mahoney,zpaqspec}. They obtain some of the smallest files known, at the cost of speed. Among them, ZPAQ is a widely available reference with a maximum level that is still practical, while PAQ8px \cite{paq8px} reaches smaller sizes at a much higher cost.
+
+NIB explores the space between the two with one simple structure. A byte is coded as two nibbles, and the fifteen decisions that lead to a nibble are stored together in a single cache line. The main question of this work is whether a small program built on that structure can surpass ZPAQ under equal conditions, with every file compressed from an empty state. Here we show that it does so on every file of the Silesia corpus. Two further questions are whether the same principles recover space from photographs that are already compressed, and what the model gains when it is filled in advance with similar data, which we call a \emph{cartridge}.
+
+The method belongs to the PAQ family and reuses several of its known ideas, which are credited where they appear. The contribution of this work is the complete design, a published implementation in one portable C++17 file, and measurements against ZPAQ, PAQ8px and dictionary compression.
+
+\section{Method}
+\subsection{Nibble trees with branch histories}
+Each context is hashed to a bucket of sixteen 32-bit words, 64 bytes in total. Word 0 holds a verification tag. Words 1 to 15 are the nodes of the binary tree of a nibble, indexed by the bits already coded. Each node stores a 20-bit probability $p$, a 4-bit confidence level $\ell$ and the last seven bits seen in that branch. After coding bit $y$,
+\begin{equation}p\leftarrow p+r_\ell\,(y-p),\end{equation}
+where the rate $r_\ell$ decreases from about $0.64$ to $0.0075$ as $\ell$ grows. The higher levels are reached with decreasing probability, driven by a deterministic generator, so that four bits represent long counts. The history selects a second, adaptive probability shared by all branches with the same recent past. A context needs two memory accesses per byte. Organizing statistics by nibble and predicting from bit histories are established techniques in PAQ and ZPAQ \cite{zpaqspec}.
+
+\subsection{Contexts and profiles}
+The model uses 24 contexts: byte histories of orders 1 to 6 and 8, words and pairs or triples of words, sparse histories, line position, capitalization, indirect contexts based on the bytes that followed earlier occurrences, and structure contexts. The latter use the byte above in a table, aligned instruction fields and a planar prediction. The row length is detected by minimizing the logarithmic difference between bytes $R$ positions apart, for $R$ from 3 to 8192.
+
+Up to ten contexts are replaced according to a profile: text, 16-bit image, program or records. The image profile predicts each sample from its neighbours to the left and above. The encoder compresses eight fragments spread over the file with each profile and stores the best choice. For x86 programs, relative addresses are converted to absolute ones, a standard transformation.
+
+\subsection{Absence signals}
+For four word contexts, two bits per branch record whether a 0 and a 1 have ever been seen. If only one value has been seen, the mixer receives a fixed input towards it; otherwise it receives 0. PAQ8 derives a related input from the zero counts of its bit histories \cite{paq8p}; here the signal is independent of the probability and restricted to words.
+
+\subsection{Integer mixing}
+Let $x_i$ be the 80 inputs, mainly $\ln\frac{p_i}{1-p_i}$. Seven weight vectors, selected by different small contexts, give
+\begin{equation}P=\sigma\Bigl(\sum_i w_i x_i\Bigr),\qquad w_i\leftarrow w_i+\eta\,(y-P)\,x_i,\end{equation}
+where $\sigma$ is the logistic function. A second mixer combines the seven results, two adaptive correction stages refine them, and a 32-bit arithmetic coder writes the bit. Coding uses integer arithmetic with NEON, AVX2 or scalar instructions, so that all of them produce the same file. A checksum of the original data is stored and verified.
+
+\subsection{JPEG mode}
+A baseline JPEG file \cite{t81} stores quantized frequency coefficients with a simple entropy code. NIB decodes them, compresses them with its own model and repeats the original coding when decompressing. Before accepting the result, the encoder checks that the reconstruction is identical; otherwise it uses the general mode. The principle is known from PAQ8 and Lepton \cite{lepton}; the implementation was written from the standard.
+
+For each $8\times8$ block, the interior coefficients are coded first, then the two edges and the average value. Fourteen contexts use the same coefficient in neighbouring blocks, coefficients already coded in the block, the number still to be coded and, for the second colour channel, the first one. The edges are predicted from the continuity of the image. With dequantized coefficients $F(v,u)$ of the current block and $G(v,u)$ of the block to its left,
+\begin{equation}F(v,0)\approx G(v,0)+\sqrt2\sum_{u=1}^{7}\bigl[(-1)^uG(v,u)-F(v,u)\bigr],\end{equation}
+and similarly for the block above.
+
+\subsection{Cartridges}
+The model can also start from a non-empty state. A cartridge is any byte sequence known to both ends. It is passed through the model exactly as if it had been coded, but nothing is written.
+
+\section{Experimental protocol}
+All results were obtained on a two-core x86-64 Linux server. Every file compressed with NIB was decompressed and compared with the original; all matched. Competitors were run at or near their strongest settings: xz~\texttt{-9e}, RAR \texttt{-m5}, ZPAQ 7.15 \texttt{-m5} \cite{zpaqspec}, PAQ8px \texttt{-8} for general data and \texttt{-5} for photographs \cite{paq8px}, and Zstandard level 22. The main comparison uses one thread and no prior data in any program.
+
+\textbf{General data.} The Silesia corpus \cite{silesia} contains twelve files with 211,938,580 bytes. The contexts were designed while observing this corpus, so four files that were not used in the design were added as a control: e-mail text, an x86 library, floating-point data and Python source code.
+
+\textbf{Photographs.} The JPEG mode was adjusted on five photographs and evaluated on fifteen others taken from public software repositories. Its robustness was tested with twelve format variants and 150 files that were truncated, altered or extended at random. All were restored exactly.
+
+\textbf{Cartridges.} For short texts, the cartridge is the first 8~MB of \texttt{dickens}, and twenty passages of each length are taken from the last part of the file. For web pages, it is 400~kB of pages of one documentation site, and fifteen other pages of the same site are compressed. Zstandard receives the same prior data. Sizes of NIB in this test exclude the file header.
+
+\section{Results}
+\subsection{Progress against ZPAQ}
+The first version was 7.62\% larger than ZPAQ (Figure~1). Structure and indirect contexts placed version 0.5 below it, by 1.55\%. The integer engine with absence signals reached 2.75\%, with every file below ZPAQ. Branch histories, additional mixers and profiles extended the margin to 6.22\% in version 1.3.
+\begin{figure}[!htb]\centering\includegraphics[width=.7\linewidth]{fig1_history}\caption{Total size of the compressed Silesia corpus by version. The vertical axis does not start at zero.}\end{figure}
+
+\subsection{Comparison by file}
+\begin{table}[!htb]\centering\small\caption{Silesia corpus, compressed size in bytes. The last column compares NIB 1.3 with ZPAQ, in percent.}
+\begin{tabular}{lrrrrrr}\toprule File & Original & xz & RAR & ZPAQ & NIB 1.3 & \%\\\midrule
+dickens & 10,192,446 & 2,831,212 & 3,032,350 & 2,094,756 & 2,040,151 & $-2.61$\\
+mozilla & 51,220,480 & 13,376,240 & 15,147,278 & 12,041,068 & 11,210,333 & $-6.90$\\
+mr & 9,970,564 & 2,751,892 & 2,771,143 & 2,181,318 & 1,761,545 & $-19.24$\\
+nci & 33,553,445 & 1,449,272 & 1,858,761 & 1,251,117 & 1,118,987 & $-10.56$\\
+ooffice & 6,152,192 & 2,427,224 & 2,302,357 & 1,766,563 & 1,625,599 & $-7.98$\\
+osdb & 10,085,684 & 2,844,556 & 3,236,995 & 2,204,751 & 2,133,947 & $-3.21$\\
+reymont & 6,627,202 & 1,315,592 & 1,444,847 & 956,512 & 863,804 & $-9.69$\\
+samba & 21,606,400 & 3,739,524 & 4,107,399 & 3,053,831 & 2,904,663 & $-4.88$\\
+sao & 7,251,944 & 4,425,664 & 5,542,621 & 3,899,267 & 3,746,782 & $-3.91$\\
+webster & 41,458,703 & 8,368,672 & 9,030,413 & 5,666,845 & 5,447,982 & $-3.86$\\
+x-ray & 8,474,240 & 4,491,264 & 4,160,800 & 3,669,712 & 3,526,906 & $-3.89$\\
+xml & 5,345,280 & 434,892 & 484,663 & 326,956 & 297,859 & $-8.90$\\
+\midrule Total & 211,938,580 & 48,456,004 & 53,119,627 & 39,112,696 & 36,678,558 & $-6.22$\\
+\bottomrule\end{tabular}\end{table}
+NIB is smaller than ZPAQ on the twelve files (Table~1 and Figure~2). The gain ranges from 2.6\% on \texttt{dickens} to 19.2\% on the medical image \texttt{mr}. The total is also 24\% smaller than that of xz and 31\% smaller than that of RAR.
+\begin{figure}[!htb]\centering\includegraphics[width=.7\linewidth]{fig2_per_file}\caption{Size of NIB 1.3 relative to ZPAQ \texttt{-m5}, by file.}\end{figure}
+
+\begin{table}[!htb]\centering\small\caption{Files not used in the design, compressed size in bytes.}
+\begin{tabular}{lrrrr}\toprule File & Original & ZPAQ & NIB 1.3 & \%\\\midrule
+E-mail text & 12,000,000 & 1,756,987 & 1,642,848 & $-6.50$\\ x86 library & 3,160,520 & 379,465 & 287,887 & $-24.13$\\ Floating-point data & 6,000,000 & 5,289,612 & 5,199,380 & $-1.71$\\ Python source & 8,000,000 & 973,739 & 909,878 & $-6.56$\\\bottomrule\end{tabular}\end{table}
+The advantage carries over to the four control files (Table~2), which indicates that it is not specific to the corpus.
+
+\subsection{Contribution of the components}
+\begin{table}[!htb]\centering\small\caption{Compressed size in bytes as components are added to the integer engine.}
+\begin{tabular}{lrrrrr}\toprule Stage & xml & reymont & mr & ooffice & dickens\\\midrule
+Integer engine & 307,185 & 871,319 & 1,902,946 & 1,712,314 & 2,063,987\\ + absence signals & 305,679 & 870,133 & 1,902,882 & 1,710,523 & 2,053,184\\ + histories, seven mixers & \textbf{296,501} & 867,185 & 1,900,726 & 1,634,157 & 2,045,929\\ + profiles, slower learning & 297,859 & \textbf{863,804} & \textbf{1,761,545} & \textbf{1,625,599} & \textbf{2,040,151}\\\bottomrule\end{tabular}\end{table}
+Each component helps where its assumption holds (Table~3). Absence signals act on text, branch histories on programs and markup, and the image profile on \texttt{mr}. The last stage increases \texttt{xml} by 0.5\%, the only loss observed.
+
+\subsection{JPEG photographs}
+\begin{figure}[!htb]\centering\includegraphics[width=.74\linewidth]{fig5_jpeg}\caption{Reduction of fifteen photographs not used for tuning. Numbers give NIB and PAQ8px. Files marked with an asterisk are not baseline JPEG and use the general mode.}\end{figure}
+The fifteen photographs decreased by 22.1\% in total, against 0.9\% with ZPAQ and 25.3\% with PAQ8px (Figure~3). On baseline files the reduction ranged from 18.7\% to 27.4\%. NIB therefore obtains 87\% of the reduction of PAQ8px. On one photograph of 487~kB it needed 1.3 seconds, against 21 seconds.
+
+\subsection{Position between ZPAQ and PAQ8px}
+\begin{figure}[!htb]\centering\includegraphics[width=.7\linewidth]{fig3_paq8px}\caption{Compressed size on four files, with ZPAQ as 100.}\end{figure}
+PAQ8px is the smallest on the four files tested, 17\% to 31\% below NIB (Figure~4). It needed 10 to 23 minutes per file while sharing the processor with other work. NIB compressed them in 25 to 49 seconds and ZPAQ in 8 to 14 seconds. In the full corpus run, with two processes at once, NIB coded and decoded about 0.2~MB/s. Its tables occupy about 1.5~GB for files above four megabytes.
+
+\subsection{Best uses of cartridges}
+\begin{table}[!htb]\centering\small\caption{Compressed size as a percentage of the original in the most favourable cases for cartridges. Zstandard and NIB use the same prior data.}
+\begin{tabular}{lrrrr}\toprule Data & Files & Zstandard & NIB & Reduction\\\midrule
+English prose, 1~KiB & 20 & 36.9 & 24.0 & 35\%\\ English prose, 4~KiB & 20 & 31.6 & 22.7 & 28\%\\ English prose, 16~KiB & 20 & 29.3 & 21.7 & 26\%\\ English prose, 64~KiB & 20 & 27.7 & 20.6 & 25\%\\ HTML pages, Jekyll site & 15 & 6.0 & 4.0 & 34\%\\ HTML pages, Bootstrap site & 15 & 3.3 & 2.4 & 28\%\\\bottomrule\end{tabular}\end{table}
+\begin{figure}[!htb]\centering\includegraphics[width=.7\linewidth]{fig4_cartridges}\caption{Compressed size of short passages of English prose, with and without prior data.}\end{figure}
+A cartridge helps most when the message is short and resembles the prior data without repeating it (Table~4 and Figure~5). A text of one kilobyte falls from 48.9\% of its size to 24.0\% once the model is loaded. The gain over Zstandard decreases as the text grows, because a long message increasingly provides its own statistics.
+
+\section{Discussion}
+The comparison with ZPAQ shows that a compact design can surpass an established one when its statistics are organized for the access pattern of the processor and its contexts adapt to the type of data. The largest gains came from describing structure: neighbouring samples in images, instruction fields in programs and coefficients in photographs. PAQ8px remains the reference when time is unimportant.
+
+The JPEG result is of practical interest because photographs occupy much of the storage in use and general compressors leave them almost unchanged. The reduction is close to the average of about 23\% reported for Lepton \cite{lepton}, a much faster system measured on other images. Cartridges answer a different need and do not contribute to the results on Silesia. Their value lies in short, similar messages, such as records and message archives, although these applications were not tested here.
+
+\textbf{Limitations.} The contexts were developed on the corpus used for the main comparison. The speed limits NIB to storage and archival uses. The JPEG mode covers baseline files with one or three components; progressive files use the general mode, as do video and audio, for which no specific model is included. Identical output on ARM64 was verified in emulation on small files, not yet on a physical device. The short-text test covers a single author, and cartridge and passages may contain parts of the same novel. Table~4 lists the most favourable cases: when the prior data is the previous version of the same file, Zstandard gave smaller sizes in tests with an earlier version, and it always decodes much faster. The program is a research prototype and should not hold the only copy of any data.
+
+\section{Conclusion}
+A compact compressor built on nibble trees yields smaller files than ZPAQ at its maximum level on the whole Silesia corpus and on four unseen files. The same principles remove about one fifth of the size of baseline JPEG photographs without any loss. With a cartridge of similar data, the program compresses short texts more tightly than a dictionary compressor with the same information. The next objectives are progressive JPEG, a faster decoder and smaller tables.
+
+\section*{Declarations}
+\textbf{Code and data.} The C++17 programs, the test scripts and the raw results accompany this deposit. The corpora and photographs are available from their original sources. \textbf{Funding and competing interests.} No external funding. The author offers commercial licenses for the code. \textbf{Use of AI.} The author carried out development and cross-testing with agentic AI (Claude, Anthropic) and other models, and is responsible for the content.
+
+\begin{thebibliography}{9}\footnotesize\setlength{\itemsep}{0pt}\setlength{\parskip}{1pt}
+\bibitem{mahoney} M.~V. Mahoney, ``Adaptive Weighing of Context Models for Lossless Data Compression,'' Technical Report CS-2005-16, Florida Institute of Technology, 2005. \url{https://repository.fit.edu/ces_faculty/166}
+\bibitem{zpaqspec} M.~Mahoney, ``The ZPAQ Open Standard Format for Highly Compressed Data.'' \url{https://mattmahoney.net/dc/zpaq.html}
+\bibitem{paq8p} M.~Mahoney et al., ``paq8p,'' source code, 2008. LLVM copy: \url{https://llvm.googlesource.com/llvm-test-suite/}
+\bibitem{paq8px} ``paq8px,'' source code. \url{https://github.com/hxim/paq8px}
+\bibitem{silesia} S.~Deorowicz, ``Silesia compression corpus.'' \url{https://sun.aei.polsl.pl/~sdeor/index.php?page=silesia}
+\bibitem{t81} ITU-T Recommendation T.81, ``Digital Compression and Coding of Continuous-Tone Still Images,'' 1992.
+\bibitem{lepton} D.~R. Horn et al., ``The Design, Implementation, and Deployment of a System to Transparently Compress Hundreds of Petabytes of Image Files for a File-Storage Service,'' NSDI, 2017, pp.~1--15. \url{https://arxiv.org/abs/1704.06192}
+\end{thebibliography}
+\end{document}
