@@ -1,0 +1,1 @@
+f=$1; cd /home/claude/comp; t0=$(date +%s.%N); ./nf13 c silesia/$f w13/$f.n; t1=$(date +%s.%N); ./nf13 d w13/$f.n w13/$f.o 1; t2=$(date +%s.%N); cmp -s silesia/$f w13/$f.o && k=OK || k=MAL; rm -f w13/$f.o; echo "$f $(stat -c %s silesia/$f) $(stat -c %s w13/$f.n) $k $(echo "$t1-$t0"|bc) $(echo "$t2-$t1"|bc)" >> v13.res
