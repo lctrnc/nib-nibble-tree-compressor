@@ -1,0 +1,11 @@
+file original nib_v1_2 change_nib zpaq rar xz
+a_fruits.jpg 82429 NIB -0.89% zpaq +0.48% rar +0.19% xz +0.08% OK
+b_home.jpg 32197 NIB -1.62% zpaq +1.71% rar +0.25% xz +0.20% OK
+c_vtest.avi 8131690 NIB -6.49% zpaq -5.97% rar -1.23% xz -1.71% OK
+d_megamind.avi 1189270 NIB -5.21% zpaq -4.88% rar -3.48% xz -3.28% OK
+e_flower.mp4 1128375 NIB -14.54% zpaq -14.49% rar -14.39% xz -13.78% OK
+f_flower.webm 554058 NIB -0.59% zpaq -0.38% rar -0.19% xz -0.21% OK
+g_bus.jpg 487438 NIB -2.81% zpaq -2.10% rar -0.46% xz -0.68% OK
+h_zidane.jpg 168949 NIB -1.89% zpaq -0.67% rar +0.09% xz +0.04% OK
+i_test.jpg 5770 NIB -4.49% zpaq +13.40% rar +0.73% xz -1.91% OK
+j_mp3.mp3 1831788 NIB -2.34% zpaq -1.87% rar -0.46% xz -0.21% OK
